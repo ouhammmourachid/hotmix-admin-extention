@@ -1,0 +1,22 @@
+{
+  "name": "hotmix-admin-extention",
+  "version": "1.0.0",
+  "description": "Chrome extension to inject custom functionality in PocketBase collections page",
+  "type": "module",
+  "scripts": {
+    "build": "tsc && node build.js"
+  },
+  "dependencies": {
+    "jspdf": "^4.2.1",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.268",
+    "@types/react": "^18.2.43",
+    "@types/react-dom": "^18.2.17",
+    "@vitejs/plugin-react": "^4.2.1",
+    "typescript": "^5.2.2",
+    "vite": "^5.0.8"
+  }
+}
