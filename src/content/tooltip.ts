@@ -1,4 +1,4 @@
-﻿// ─────────────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
 //  Order Items Tooltip
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -96,9 +96,8 @@ async function fetchOrderItemRaw(id: string): Promise<FetchResult> {
   }
 }
 
-async function fetchOrderItems(itemIds: string[]): Promise<{ items: OrderItemRecord[]; debug: string }> {
+async function fetchOrderItems(itemIds: string[]): Promise<OrderItemRecord[]> {
   const items: OrderItemRecord[] = [];
-  const debugLines: string[] = [];
 
   for (const id of itemIds) {
     if (itemCache.has(id)) {
@@ -107,20 +106,13 @@ async function fetchOrderItems(itemIds: string[]): Promise<{ items: OrderItemRec
     }
 
     const result = await fetchOrderItemRaw(id);
-    debugLines.push(`ID: ${id} → HTTP ${result.status}`);
-
     if (result.ok && result.data) {
-      const keys = Object.keys(result.data).join(', ');
-      debugLines.push(`Fields: ${keys}`);
       itemCache.set(id, result.data);
       items.push(result.data);
-    } else {
-      const preview = result.rawText.substring(0, 120) || result.error || 'unknown error';
-      debugLines.push(`Error: ${preview}`);
     }
   }
 
-  return { items, debug: debugLines.join('\n') };
+  return items;
 }
 
 // ── Tooltip DOM ───────────────────────────────────────────────────────────────
@@ -193,6 +185,22 @@ function applyTooltipStyles(el: HTMLElement) {
         font-weight:600;font-size:13px;color:#f1f5f9;
         margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
       }
+      #${TOOLTIP_ID} .hmx-tt-item-inner {
+        display:flex;align-items:flex-start;gap:10px;
+      }
+      #${TOOLTIP_ID} .hmx-tt-thumb {
+        width:56px;height:56px;border-radius:8px;
+        object-fit:cover;flex-shrink:0;
+        border:1px solid rgba(255,255,255,.1);
+        background:rgba(255,255,255,.05);
+      }
+      #${TOOLTIP_ID} .hmx-tt-thumb-placeholder {
+        width:56px;height:56px;border-radius:8px;flex-shrink:0;
+        background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);
+        display:flex;align-items:center;justify-content:center;
+        color:rgba(148,163,184,.4);font-size:20px;
+      }
+      #${TOOLTIP_ID} .hmx-tt-info { flex:1;min-width:0; }
       #${TOOLTIP_ID} .hmx-tt-meta { display:flex;flex-wrap:wrap;gap:4px;margin-top:4px; }
       #${TOOLTIP_ID} .hmx-tt-badge {
         display:inline-flex;align-items:center;gap:4px;
@@ -202,7 +210,7 @@ function applyTooltipStyles(el: HTMLElement) {
       #${TOOLTIP_ID} .badge-color { background:rgba(16,185,129,.15);border:1px solid rgba(16,185,129,.25);color:#6ee7b7; }
       #${TOOLTIP_ID} .badge-qty   { background:rgba(245,158,11,.15);border:1px solid rgba(245,158,11,.25);color:#fcd34d; }
       #${TOOLTIP_ID} .hmx-tt-dot {
-        width:8px;height:8px;border-radius:50%;
+        width:16px;height:16px;border-radius:50%;
         border:1px solid rgba(255,255,255,.3);display:inline-block;flex-shrink:0;
       }
       #${TOOLTIP_ID} .hmx-tt-loading {
@@ -214,12 +222,7 @@ function applyTooltipStyles(el: HTMLElement) {
         border:2px solid rgba(139,92,246,.3);border-top-color:#7c3aed;
         border-radius:50%;animation:hmxSpin .7s linear infinite;flex-shrink:0;
       }
-      #${TOOLTIP_ID} .hmx-tt-debug {
-        padding:8px 12px;
-        font-size:10px;font-family:monospace;color:rgba(251,191,36,.8);
-        background:rgba(0,0,0,.3);border-top:1px solid rgba(255,255,255,.06);
-        white-space:pre-wrap;word-break:break-all;max-height:120px;overflow-y:auto;
-      }
+
       @keyframes hmxSpin { to { transform: rotate(360deg); } }
     `;
     document.head.appendChild(s);
@@ -233,6 +236,28 @@ function resolveStr(obj: Record<string, unknown> | undefined, ...keys: string[])
   for (const k of keys) {
     const v = obj[k];
     if (v && typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return '';
+}
+
+/** Build a PocketBase file URL for the first image of a product record */
+function resolveProductImageUrl(productObj: Record<string, unknown> | undefined): string {
+  if (!productObj) return '';
+
+  const origin       = window.location.origin;
+  const collectionId = resolveStr(productObj, 'collectionId', 'collectionName') || 'products';
+  const recordId     = resolveStr(productObj, 'id');
+  if (!recordId) return '';
+
+  // Try common image field names; value may be a string or string[]
+  const imageFields = ['images', 'image', 'photos', 'photo', 'thumbnail', 'thumbnails', 'cover', 'avatar', 'picture'];
+  for (const field of imageFields) {
+    const val = productObj[field];
+    if (!val) continue;
+    const filename = Array.isArray(val) ? (val[0] as string) : typeof val === 'string' ? val : '';
+    if (filename) {
+      return `${origin}/api/files/${collectionId}/${recordId}/${filename}?thumb=100x100`;
+    }
   }
   return '';
 }
@@ -271,14 +296,24 @@ function buildItemHTML(item: OrderItemRecord): string {
 
   const safe = (s: string) => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
 
+  const imgUrl     = resolveProductImageUrl(productObj);
+  const thumbHTML  = imgUrl
+    ? `<img class="hmx-tt-thumb" src="${safe(imgUrl)}" alt="${safe(productName)}" loading="lazy" onerror="this.style.display='none'">`
+    : `<div class="hmx-tt-thumb-placeholder">📦</div>`;
+
   const sizeBadge  = sizeName  ? `<span class="hmx-tt-badge badge-size">📐 ${safe(sizeName)}</span>`  : '';
   const colorBadge = colorName ? `<span class="hmx-tt-badge badge-color"><span class="hmx-tt-dot" style="${dotStyle}"></span> ${safe(colorName)}</span>` : '';
   const qtyBadge   = qty !== null && qty !== undefined ? `<span class="hmx-tt-badge badge-qty">✕ ${qty}</span>` : '';
 
   return `
     <div class="hmx-tt-item">
-      <div class="hmx-tt-product-name" title="${safe(productName)}">${safe(productName)}</div>
-      <div class="hmx-tt-meta">${sizeBadge}${colorBadge}${qtyBadge}</div>
+      <div class="hmx-tt-item-inner">
+        ${thumbHTML}
+        <div class="hmx-tt-info">
+          <div class="hmx-tt-product-name" title="${safe(productName)}">${safe(productName)}</div>
+          <div class="hmx-tt-meta">${sizeBadge}${colorBadge}${qtyBadge}</div>
+        </div>
+      </div>
     </div>`;
 }
 
@@ -290,7 +325,7 @@ function renderLoading(tooltip: HTMLElement) {
     </div>`;
 }
 
-function renderResult(tooltip: HTMLElement, items: OrderItemRecord[], debug: string) {
+function renderResult(tooltip: HTMLElement, items: OrderItemRecord[]) {
   const itemsHTML = items.length > 0
     ? items.map(buildItemHTML).join('')
     : `<div style="color:rgba(148,163,184,.7);font-size:12px;text-align:center;padding:6px 0">No product details found.</div>`;
@@ -304,8 +339,7 @@ function renderResult(tooltip: HTMLElement, items: OrderItemRecord[], debug: str
       </div>
       <span class="hmx-tt-title">${items.length} Item${items.length !== 1 ? 's' : ''}</span>
     </div>
-    <div class="hmx-tt-body">${itemsHTML}</div>
-    <div class="hmx-tt-debug">${debug.replace(/&/g,'&amp;').replace(/</g,'&lt;')}</div>`;
+    <div class="hmx-tt-body">${itemsHTML}</div>`;
 }
 
 // ── Positioning ───────────────────────────────────────────────────────────────
@@ -394,10 +428,10 @@ function attachCellTooltip(cell: HTMLElement) {
     renderLoading(tooltip);
     showTooltip(tooltip);
 
-    const { items, debug } = await fetchOrderItems(ids);
+    const items = await fetchOrderItems(ids);
     if (activeCell !== cell) return;
 
-    renderResult(tooltip, items, debug);
+    renderResult(tooltip, items);
     positionTooltip(tooltip, cell);
   });
 
