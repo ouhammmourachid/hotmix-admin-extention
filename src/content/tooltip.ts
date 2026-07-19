@@ -1,4 +1,4 @@
-﻿// ─────────────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
 //  Order Items Tooltip  — styled with Tailwind (prefix: hmx-)
 // ─────────────────────────────────────────────────────────────────────────────
 import tooltipStyles from './tooltip.css?inline';
@@ -33,7 +33,7 @@ function ensureStyles() {
   if (document.getElementById(STYLES_ID)) return;
   const style = document.createElement('style');
   style.id = STYLES_ID;
-  style.textContent = tooltipStyles;
+  style.textContent = tooltipStyles + '\n@keyframes hmxSpin{to{transform:rotate(360deg)}}';
   document.head.appendChild(style);
 }
 
@@ -159,84 +159,65 @@ function buildItemHTML(item: OrderItemRecord): string {
     item['qty']    !== undefined ? item['qty']    :
     item['amount'] !== undefined ? item['amount'] : null;
 
-  const imgUrl = resolveProductImageUrl(productObj);
-
-  // Thumbnail
+  // ── Thumbnail (40 × 40, compact) ──────────────────────────────────────────
+  const imgUrl    = resolveProductImageUrl(productObj);
   const thumbHTML = imgUrl
-    ? `<img
-        src="${safe(imgUrl)}"
-        alt="${safe(productName)}"
-        loading="lazy"
-        onerror="this.style.display='none'"
-        class="hmx-w-14 hmx-h-14 hmx-rounded-lg hmx-object-cover hmx-shrink-0 hmx-border hmx-border-white/10 hmx-bg-white/5"
-      >`
-    : `<div class="hmx-w-14 hmx-h-14 hmx-rounded-lg hmx-shrink-0 hmx-flex hmx-items-center hmx-justify-center hmx-bg-white/5 hmx-border hmx-border-white/10 hmx-text-2xl">📦</div>`;
+    ? `<img src="${safe(imgUrl)}" alt="${safe(productName)}" loading="lazy"
+           onerror="this.style.display='none'"
+           style="width:40px;height:40px;border-radius:6px;object-fit:cover;flex-shrink:0;border:1px solid rgba(255,255,255,0.08)">`
+    : `<div style="width:40px;height:40px;border-radius:6px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:18px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.07)">📦</div>`;
 
-  // Color dot
+  // ── Color dot ────────────────────────────────────────────────────────────────
   const dotBg = colorHex
     ? (colorHex.startsWith('#') ? colorHex : '#' + colorHex)
-    : 'rgba(255,255,255,0.25)';
+    : 'rgba(255,255,255,0.2)';
 
-  const sizeBadge = sizeName
-    ? `<span class="hmx-inline-flex hmx-items-center hmx-gap-1 hmx-px-2 hmx-py-0.5 hmx-rounded-full hmx-text-xs hmx-font-medium hmx-bg-blue-500/20 hmx-border hmx-border-blue-500/30 hmx-text-blue-300">📐 ${safe(sizeName)}</span>`
-    : '';
+  // ── Chips — exact clone of PocketBase's .label style ─────────────────────────
+  //   background: rgba(0,0,0,0.08) on light / rgba(255,255,255,0.08) on dark
+  //   border: 1px solid rgba(255,255,255,0.1)
+  //   border-radius: 4px, padding: 1px 6px, font-size: 11px
+  const chip = (content: string) =>
+    `<span style="display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:4px;font-size:11px;line-height:1.6;white-space:nowrap;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.1);color:#cbd5e0">${content}</span>`;
 
+  const sizeBadge  = sizeName  ? chip(safe(sizeName))  : '';
   const colorBadge = colorName
-    ? `<span class="hmx-inline-flex hmx-items-center hmx-gap-1.5 hmx-px-2 hmx-py-0.5 hmx-rounded-full hmx-text-xs hmx-font-medium hmx-bg-emerald-500/15 hmx-border hmx-border-emerald-500/25 hmx-text-emerald-300">
-        <span class="hmx-w-4 hmx-h-4 hmx-rounded-full hmx-inline-block hmx-shrink-0 hmx-border hmx-border-white/30" style="background:${dotBg}"></span>
-        ${safe(colorName)}
-      </span>`
+    ? chip(`<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${dotBg};border:1px solid rgba(255,255,255,0.25);flex-shrink:0"></span>${safe(colorName)}`)
     : '';
-
-  const qtyBadge = qty !== null && qty !== undefined
-    ? `<span class="hmx-inline-flex hmx-items-center hmx-gap-1 hmx-px-2 hmx-py-0.5 hmx-rounded-full hmx-text-xs hmx-font-medium hmx-bg-amber-500/15 hmx-border hmx-border-amber-500/25 hmx-text-amber-300">✕ ${qty}</span>`
+  const qtyBadge   = qty !== null && qty !== undefined
+    ? chip(`×&thinsp;${qty}`)
     : '';
 
   return `
-    <div class="hmx-bg-white/[0.04] hmx-border hmx-border-white/[0.07] hmx-rounded-xl hmx-p-2.5">
-      <div class="hmx-flex hmx-items-start hmx-gap-2.5">
-        ${thumbHTML}
-        <div class="hmx-flex-1 hmx-min-w-0">
-          <div class="hmx-font-semibold hmx-text-sm hmx-text-slate-100 hmx-mb-1 hmx-truncate" title="${safe(productName)}">
-            ${safe(productName)}
-          </div>
-          <div class="hmx-flex hmx-flex-wrap hmx-gap-1">
-            ${sizeBadge}${colorBadge}${qtyBadge}
-          </div>
-        </div>
+    <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid rgba(255,255,255,0.06)">
+      ${thumbHTML}
+      <div style="flex:1;min-width:0">
+        <div style="font-size:13px;font-weight:500;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:4px" title="${safe(productName)}">${safe(productName)}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:4px">${sizeBadge}${colorBadge}${qtyBadge}</div>
       </div>
     </div>`;
 }
 
 function renderLoading(tooltip: HTMLElement) {
-  tooltip.innerHTML = `
-    <div class="hmx-flex hmx-items-center hmx-gap-2 hmx-px-4 hmx-py-4 hmx-text-slate-400 hmx-text-xs">
-      <div class="hmx-w-3.5 hmx-h-3.5 hmx-rounded-full hmx-border-2 hmx-border-violet-500/30 hmx-border-t-violet-500 hmx-animate-spin hmx-shrink-0"></div>
-      Loading product info…
-    </div>`;
+  tooltip.innerHTML =
+    `<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;color:#718096;font-size:12px">
+       <div style="width:12px;height:12px;border-radius:50%;border:2px solid rgba(255,255,255,0.1);border-top-color:rgba(255,255,255,0.45);animation:hmxSpin .7s linear infinite;flex-shrink:0"></div>
+       Loading…
+     </div>`;
 }
 
 function renderItems(tooltip: HTMLElement, items: OrderItemRecord[]) {
   const body = items.length > 0
     ? items.map(buildItemHTML).join('')
-    : `<p class="hmx-text-center hmx-text-xs hmx-text-slate-500 hmx-py-2">No product details found.</p>`;
+    : `<p style="text-align:center;font-size:12px;color:#718096;padding:10px">No product details found.</p>`;
 
-  tooltip.innerHTML = `
-    <div class="hmx-flex hmx-items-center hmx-gap-2 hmx-px-3.5 hmx-py-2.5 hmx-border-b hmx-border-violet-500/20"
-         style="background:linear-gradient(90deg,rgba(139,92,246,.22) 0%,rgba(59,130,246,.12) 100%)">
-      <div class="hmx-w-7 hmx-h-7 hmx-rounded-lg hmx-flex hmx-items-center hmx-justify-center hmx-shrink-0"
-           style="background:linear-gradient(135deg,#7c3aed,#3b82f6)">
-        <svg width="13" height="13" fill="none" stroke="#fff" stroke-width="2.2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/>
-        </svg>
-      </div>
-      <span class="hmx-text-[11px] hmx-font-semibold hmx-uppercase hmx-tracking-widest hmx-text-violet-400">
-        ${items.length} Item${items.length !== 1 ? 's' : ''}
-      </span>
-    </div>
-    <div class="hmx-flex hmx-flex-col hmx-gap-1.5 hmx-p-2.5 hmx-max-h-80 hmx-overflow-y-auto">
-      ${body}
-    </div>`;
+  // Header: plain muted text, no icon box — matches PocketBase's own dropdown section labels
+  tooltip.innerHTML =
+    `<div style="padding:6px 12px 5px;border-bottom:1px solid rgba(255,255,255,0.07)">
+       <span style="font-size:10px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#4a5568">
+         Order items
+       </span>
+     </div>
+     <div style="max-height:280px;overflow-y:auto">${body}</div>`;
 }
 
 // ── Tooltip DOM ───────────────────────────────────────────────────────────────
@@ -253,18 +234,21 @@ function getOrCreateTooltip(): HTMLElement {
       position:     'fixed',
       zIndex:       '2147483647',
       display:      'none',
-      minWidth:     '240px',
+      minWidth:     '260px',
       maxWidth:     '360px',
-      borderRadius: '14px',
+      borderRadius: '8px',
       overflow:     'hidden',
-      transition:   'opacity 0.15s ease, transform 0.15s ease',
+      transition:   'opacity 0.12s ease, transform 0.12s ease',
       opacity:      '0',
       transform:    'translateY(4px) scale(0.98)',
       pointerEvents:'none',
-      background:   'linear-gradient(135deg,#1e1b2e 0%,#16213e 100%)',
-      border:       '1px solid rgba(139,92,246,0.35)',
-      boxShadow:    '0 20px 40px rgba(0,0,0,0.5)',
-      fontFamily:   'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',
+      // Match PocketBase's dark card background
+      background:   '#1c1f2d',
+      border:       '1px solid rgba(255,255,255,0.1)',
+      boxShadow:    '0 8px 24px rgba(0,0,0,0.4), 0 2px 6px rgba(0,0,0,0.3)',
+      fontFamily:   'Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
+      fontSize:     '13px',
+      color:        '#a0aec0',
     });
     document.body.appendChild(el);
   }
