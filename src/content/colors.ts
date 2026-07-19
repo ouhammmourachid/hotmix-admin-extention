@@ -104,10 +104,14 @@ function injectSwatch(
   });
 }
 
-// ── Table cell enhancement ────────────────────────────────────────────────────
+// ── Table column enhancement (generic) ───────────────────────────────────────
 
-function enhanceTableColors(): void {
-  document.querySelectorAll<HTMLElement>('.col-field-colors').forEach(cell => {
+/**
+ * Scan every cell in a given column class (e.g. '.col-field-colors',
+ * '.col-field-color') and inject a colour swatch into each relation label.
+ */
+function enhanceColorColumn(columnSelector: string, swatchSize = 16): void {
+  document.querySelectorAll<HTMLElement>(columnSelector).forEach(cell => {
     cell.querySelectorAll<HTMLElement>('.label').forEach(label => {
       if (label.dataset.hmxColorEnhanced) return;
 
@@ -124,10 +128,17 @@ function enhanceTableColors(): void {
       label.dataset.hmxColorEnhanced = '1';
 
       fetchColorHex(colorId).then(hex => {
-        if (hex) injectSwatch(textEl, hex, colorName, 16);
+        if (hex) injectSwatch(textEl, hex, colorName, swatchSize);
       });
     });
   });
+}
+
+function enhanceTableColors(): void {
+  // Colors collection table  (.col-field-colors)
+  enhanceColorColumn('.col-field-colors', 16);
+  // order_items table  (.col-field-color  — singular)
+  enhanceColorColumn('.col-field-color', 16);
 }
 
 // ── List item enhancement ─────────────────────────────────────────────────────
