@@ -1,6 +1,7 @@
 import { createRoot, Root } from 'react-dom/client';
 import { TestButton } from './button';
 import { scanAndAttachTooltips } from './tooltip';
+import { enhanceColors } from './colors';
 
 let reactRoot: Root | null = null;
 let injectedContainer: HTMLDivElement | null = null;
@@ -177,6 +178,7 @@ function handleDomMutation() {
   debounceTimeout = window.setTimeout(() => {
     checkAndInject();
     scanAndAttachTooltips();
+    enhanceColors();
     debounceTimeout = null;
   }, 120);
 }
@@ -191,6 +193,7 @@ function loadSettings() {
     isExtensionEnabled = items.enabled;
     checkAndInject();
     scanAndAttachTooltips();
+    enhanceColors();
   });
 }
 
