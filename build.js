@@ -1,5 +1,7 @@
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from 'tailwindcss';
+import autoprefixer from 'autoprefixer';
 import { resolve } from 'path';
 import { fileURLToPath } from 'url';
 import fs from 'fs';
@@ -13,6 +15,7 @@ async function doBuild() {
     await build({
       configFile: false,
       plugins: [react()],
+      css: { postcss: { plugins: [tailwindcss(), autoprefixer()] } },
       build: {
         outDir: 'dist',
         emptyOutDir: true,
@@ -29,6 +32,7 @@ async function doBuild() {
     await build({
       configFile: false,
       plugins: [react()],
+      css: { postcss: { plugins: [tailwindcss(), autoprefixer()] } },
       define: {
         'process.env.NODE_ENV': JSON.stringify('production'),
       },

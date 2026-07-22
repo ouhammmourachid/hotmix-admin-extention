@@ -125,14 +125,14 @@ const HOTMIX_QR_URL = 'https://hotmix.ma';
 // The barcode value IS the raw PocketBase order ID (e.g. "1necghx4seg8cpx")
 
 // ─────────────────────────────────────────────
-//  PDF generation — one label per page (A6 portrait)
+//  PDF generation — one label per page (4×6 inch portrait)
 // ─────────────────────────────────────────────
 async function generateDeliveryLabelsPDF(orders: OrderRow[]) {
-  // A6: 105 × 148 mm
-  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a6' });
+  // 4×6 inches: 101.6 × 152.4 mm  (standard shipping / thermal label)
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [101.6, 152.4] });
 
-  const W = pdf.internal.pageSize.getWidth();   // 105
-  const H = pdf.internal.pageSize.getHeight();  // 148
+  const W = pdf.internal.pageSize.getWidth();   // 101.6
+  const H = pdf.internal.pageSize.getHeight();  // 152.4
 
   const margin = 5;          // outer label margin
   const innerL = margin;     // left edge of content
