@@ -173,9 +173,6 @@ function buildItemHTML(item: OrderItemRecord): string {
     : 'rgba(255,255,255,0.2)';
 
   // ── Chips — exact clone of PocketBase's .label style ─────────────────────────
-  //   background: rgba(0,0,0,0.08) on light / rgba(255,255,255,0.08) on dark
-  //   border: 1px solid rgba(255,255,255,0.1)
-  //   border-radius: 4px, padding: 1px 6px, font-size: 11px
   const chip = (content: string) =>
     `<span style="display:inline-flex;align-items:center;gap:4px;padding:1px 6px;border-radius:4px;font-size:11px;line-height:1.6;white-space:nowrap;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.1);color:#cbd5e0">${content}</span>`;
 
@@ -210,11 +207,11 @@ function renderItems(tooltip: HTMLElement, items: OrderItemRecord[]) {
     ? items.map(buildItemHTML).join('')
     : `<p style="text-align:center;font-size:12px;color:#718096;padding:10px">No product details found.</p>`;
 
-  // Header: plain muted text, no icon box — matches PocketBase's own dropdown section labels
+  // Header: uppercase section title matching Image 2
   tooltip.innerHTML =
     `<div style="padding:6px 12px 5px;border-bottom:1px solid rgba(255,255,255,0.07)">
-       <span style="font-size:10px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#4a5568">
-         Order items
+       <span style="font-size:10px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#718096">
+         ORDER ITEMS
        </span>
      </div>
      <div style="max-height:280px;overflow-y:auto">${body}</div>`;
@@ -229,23 +226,21 @@ function getOrCreateTooltip(): HTMLElement {
     el = document.createElement('div');
     el.id = TOOLTIP_ID;
     el.setAttribute('role', 'tooltip');
-    // Base container styles — kept as inline since they control visibility/animation
     Object.assign(el.style, {
       position:     'fixed',
       zIndex:       '2147483647',
       display:      'none',
       minWidth:     '260px',
-      maxWidth:     '360px',
+      maxWidth:     '340px',
       borderRadius: '8px',
       overflow:     'hidden',
       transition:   'opacity 0.12s ease, transform 0.12s ease',
       opacity:      '0',
       transform:    'translateY(4px) scale(0.98)',
       pointerEvents:'none',
-      // Match PocketBase's dark card background
-      background:   '#1c1f2d',
-      border:       '1px solid rgba(255,255,255,0.1)',
-      boxShadow:    '0 8px 24px rgba(0,0,0,0.4), 0 2px 6px rgba(0,0,0,0.3)',
+      background:   '#1b1e2e',
+      border:       '1px solid rgba(255,255,255,0.12)',
+      boxShadow:    '0 8px 24px rgba(0,0,0,0.45), 0 2px 6px rgba(0,0,0,0.3)',
       fontFamily:   'Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
       fontSize:     '13px',
       color:        '#a0aec0',
@@ -260,15 +255,25 @@ function getOrCreateTooltip(): HTMLElement {
 function positionTooltip(tooltip: HTMLElement, anchor: HTMLElement) {
   const rect   = anchor.getBoundingClientRect();
   const margin = 8;
-  const tw     = 300;
+  const tw     = 320;
+  const th     = tooltip.offsetHeight || 280;
+
   let left = rect.left;
   let top  = rect.bottom + margin;
-  if (left + tw > window.innerWidth  - margin) left = rect.right - tw;
+
+  if (left + tw > window.innerWidth - margin) {
+    left = rect.right - tw;
+  }
+  if (left + tw > window.innerWidth - margin) {
+    left = window.innerWidth - tw - margin;
+  }
   if (left < margin) left = margin;
-  if (top + 320 > window.innerHeight - margin) {
-    top = rect.top - 320 - margin;
+
+  if (top + th > window.innerHeight - margin) {
+    top = rect.top - th - margin;
     if (top < margin) top = margin;
   }
+
   tooltip.style.left = `${Math.round(left)}px`;
   tooltip.style.top  = `${Math.round(top)}px`;
 }
@@ -289,64 +294,95 @@ function hideTooltip(tooltip: HTMLElement) {
 
 // ── ID extraction ─────────────────────────────────────────────────────────────
 
-function extractItemIds(cell: HTMLElement): string[] {
+function extractItemIds(container: HTMLElement): string[] {
   const ids: string[] = [];
   const seen = new Set<string>();
 
-  cell.querySelectorAll<HTMLElement>('div.info-content .txt').forEach(el => {
-    const t = (el.textContent || '').trim();
-    if (t && !seen.has(t)) { seen.add(t); ids.push(t); }
-  });
-  if (ids.length) return ids;
+  const addId = (id: string) => {
+    const clean = id.trim();
+    if (clean && /^[a-z0-9]{15}$/i.test(clean) && !seen.has(clean)) {
+      seen.add(clean);
+      ids.push(clean);
+    }
+  };
 
-  cell.querySelectorAll<HTMLAnchorElement>('a[href*="recordId="]').forEach(a => {
-    const m = (a.getAttribute('href') || '').match(/[?&]recordId=([^&]+)/);
-    if (m && m[1] && !seen.has(m[1])) { seen.add(m[1]); ids.push(m[1]); }
+  // 1. Check data attributes
+  container.querySelectorAll<HTMLElement>('[data-record-id], [data-id]').forEach(el => {
+    const id = el.getAttribute('data-record-id') || el.getAttribute('data-id');
+    if (id) addId(id);
   });
-  if (ids.length) return ids;
+  if (container.hasAttribute('data-record-id')) addId(container.getAttribute('data-record-id')!);
+  if (container.hasAttribute('data-id')) addId(container.getAttribute('data-id')!);
 
-  cell.querySelectorAll<HTMLElement>('span, div').forEach(el => {
-    if (el.children.length > 0) return;
-    const t = (el.textContent || '').trim();
-    if (/^[a-z0-9]{15}$/i.test(t) && !seen.has(t)) { seen.add(t); ids.push(t); }
+  // 2. Check info-content .txt (table cell)
+  container.querySelectorAll<HTMLElement>('div.info-content .txt').forEach(el => {
+    addId(el.textContent || '');
   });
+
+  // 3. Check anchor links
+  container.querySelectorAll<HTMLAnchorElement>('a[href]').forEach(a => {
+    const href = a.getAttribute('href') || '';
+    const m = href.match(/[?&]recordId=([^&]+)/) || href.match(/\/records\/[^/]+\/([a-z0-9]{15})/i);
+    if (m && m[1]) addId(m[1]);
+  });
+
+  // 4. Check leaf elements
+  container.querySelectorAll<HTMLElement>('span, div, a, button, code, label, p').forEach(el => {
+    if (el.children.length === 0) {
+      const t = (el.textContent || '').trim();
+      if (/^[a-z0-9]{15}$/i.test(t)) addId(t);
+    }
+  });
+
+  // 5. Fallback regex match across whole innerText / textContent
+  if (ids.length === 0) {
+    const text = container.innerText || container.textContent || '';
+    const matches = text.match(/\b[a-z0-9]{15}\b/gi);
+    if (matches) {
+      matches.forEach(addId);
+    }
+  }
 
   return ids;
 }
 
-// ── Cell attachment ───────────────────────────────────────────────────────────
+// ── Element attachment ────────────────────────────────────────────────────────
 
-let activeCell: HTMLElement | null = null;
-let hideTimeout: number | null     = null;
+let activeAnchor: HTMLElement | null = null;
+let hideTimeout: number | null       = null;
 
-function attachCellTooltip(cell: HTMLElement) {
-  if (cell.getAttribute(ATTR_PROCESSED) === '1') return;
-  cell.setAttribute(ATTR_PROCESSED, '1');
+function attachTooltipToElement(element: HTMLElement, getIdsContainer?: () => HTMLElement) {
+  if (element.getAttribute(ATTR_PROCESSED) === '1') return;
+  element.setAttribute(ATTR_PROCESSED, '1');
 
-  cell.addEventListener('mouseenter', async () => {
+  element.addEventListener('mouseenter', async () => {
     if (hideTimeout !== null) { clearTimeout(hideTimeout); hideTimeout = null; }
-    const ids = extractItemIds(cell);
+
+    const searchTarget = getIdsContainer ? getIdsContainer() : element;
+    const ids = extractItemIds(searchTarget);
     if (ids.length === 0) return;
 
     const tooltip = getOrCreateTooltip();
-    activeCell    = cell;
-    positionTooltip(tooltip, cell);
+    activeAnchor  = element;
+    positionTooltip(tooltip, element);
     renderLoading(tooltip);
     showTooltip(tooltip);
 
     const items = await fetchOrderItems(ids);
-    if (activeCell !== cell) return;
+    if (activeAnchor !== element) return;
     renderItems(tooltip, items);
-    positionTooltip(tooltip, cell);
+    positionTooltip(tooltip, element);
   });
 
-  cell.addEventListener('mousemove', () => {
+  element.addEventListener('mousemove', () => {
     const t = document.getElementById(TOOLTIP_ID);
-    if (t && t.style.display !== 'none') positionTooltip(t, cell);
+    if (t && t.style.display !== 'none' && activeAnchor === element) {
+      positionTooltip(t, element);
+    }
   });
 
-  cell.addEventListener('mouseleave', () => {
-    activeCell = null;
+  element.addEventListener('mouseleave', () => {
+    activeAnchor = null;
     const t = document.getElementById(TOOLTIP_ID);
     if (t) {
       hideTimeout = window.setTimeout(() => { hideTooltip(t); hideTimeout = null; }, 80);
@@ -367,16 +403,94 @@ function findItemsColumnIndex(table: HTMLTableElement): number {
   return -1;
 }
 
+// ── Drawer / Panel scanning ───────────────────────────────────────────────────
+
+function scanDrawerFields(): void {
+  const fieldSelectors = [
+    '.field-key-items',
+    '.field-items',
+    '[data-field="items"]',
+    '[data-key="items"]',
+    '.field[data-key="items"]',
+    '.field',
+    '.form-field'
+  ];
+
+  const candidateFields = document.querySelectorAll<HTMLElement>(fieldSelectors.join(','));
+
+  candidateFields.forEach(field => {
+    let isItemsField = false;
+
+    if (
+      field.classList.contains('field-key-items') ||
+      field.classList.contains('field-items') ||
+      field.getAttribute('data-field') === 'items' ||
+      field.getAttribute('data-key') === 'items'
+    ) {
+      isItemsField = true;
+    } else {
+      const label = field.querySelector('.label, label, .field-label, .title, .header, span.txt, .label-text');
+      if (label) {
+        const text = (label.textContent || '').trim().toLowerCase();
+        const cleanText = text.replace(/^[<#T📅\s]+/, '').trim();
+        if (cleanText === 'items' || cleanText === 'item' || cleanText === 'order_items' || cleanText === 'order items') {
+          isItemsField = true;
+        }
+      }
+    }
+
+    if (!isItemsField) return;
+
+    // Attach to the field content box / container
+    const contentContainer = field.querySelector<HTMLElement>('.field-content, .list, .selected-records, .relation-list') || field;
+    attachTooltipToElement(contentContainer, () => field);
+
+    // Attach to individual item elements / chips / rows
+    const itemSelectors = [
+      '.label-item',
+      '.chip',
+      '.pill',
+      '.item',
+      '.selected-item',
+      '.list-item',
+      '.relation-item',
+      '.btn-chip',
+      '.label',
+      'a[href*="recordId="]',
+      'div',
+      'span'
+    ];
+
+    const childItems = contentContainer.querySelectorAll<HTMLElement>(itemSelectors.join(','));
+    childItems.forEach(child => {
+      const text = (child.textContent || '').trim();
+      const hasRecordId = /^[a-z0-9]{15}$/i.test(text) ||
+                          child.querySelector('a[href*="recordId="]') !== null ||
+                          (child.tagName === 'A' && (child.getAttribute('href') || '').includes('recordId=')) ||
+                          /\b[a-z0-9]{15}\b/i.test(text);
+
+      if (hasRecordId && child !== contentContainer && child.children.length < 5) {
+        attachTooltipToElement(child, () => field);
+      }
+    });
+  });
+}
+
 // ── Main entry point ──────────────────────────────────────────────────────────
 
 export function scanAndAttachTooltips(): void {
+  // 1. Table rows in main list view
   document.querySelectorAll<HTMLTableElement>('table').forEach(table => {
     const colIdx = findItemsColumnIndex(table);
     if (colIdx === -1) return;
     table.querySelectorAll('tbody tr').forEach(row => {
       const cells = Array.from(row.querySelectorAll('td'));
       const cell  = cells[colIdx] as HTMLElement | undefined;
-      if (cell) attachCellTooltip(cell);
+      if (cell) attachTooltipToElement(cell);
     });
   });
+
+  // 2. Edit record drawer / panel fields
+  scanDrawerFields();
 }
+
