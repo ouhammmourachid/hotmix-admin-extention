@@ -1,10 +1,11 @@
 import { createRoot, Root } from 'react-dom/client';
-import { TestButton } from './button';
+import { GenerateExcelButton, GeneratePdfButton } from './button';
 import { scanAndAttachTooltips } from './tooltip';
 import { enhanceColors } from './colors';
 
 let reactRoot: Root | null = null;
 let injectedContainer: HTMLDivElement | null = null;
+let currentRenderedCollection: string | null = null;
 let currentTargetCollection = 'orders';
 let isExtensionEnabled = true;
 
@@ -14,14 +15,14 @@ function isPocketBaseAdmin() {
 }
 
 // 1. Breadcrumbs / Sidebar / URL matchers to check if target collection is active
-function isTargetCollectionActive(targetCollection: string): boolean {
-  const normTarget = targetCollection.trim().toLowerCase();
+function isCollectionActive(targetCollection: string): boolean {
+  const normTarget = targetCollection.trim().toLowerCase().replace(/[-_]/g, '');
   if (!normTarget) return false;
 
-  // Method A: Check breadcrumb headings (e.g. "Collections / orders")
+  // Method A: Check breadcrumb headings (e.g. "Collections / inventory_sales" or "Collections / orders")
   const breadcrumbs = Array.from(document.querySelectorAll('.breadcrumbs, .breadcrumb, .page-header, header, h1, h2, h3'));
   for (const el of breadcrumbs) {
-    const text = (el.textContent || '').toLowerCase();
+    const text = (el.textContent || '').toLowerCase().replace(/[-_]/g, '');
     if (text.includes('collections') && text.includes(normTarget)) {
       return true;
     }
@@ -30,7 +31,7 @@ function isTargetCollectionActive(targetCollection: string): boolean {
   // Method B: Match active sidebar items text
   const activeAnchor = document.querySelector('a.active, a.selected, a.current, li.active a, li.selected a');
   if (activeAnchor) {
-    const text = (activeAnchor.textContent || '').trim().toLowerCase();
+    const text = (activeAnchor.textContent || '').trim().toLowerCase().replace(/[-_]/g, '');
     if (text === normTarget) {
       return true;
     }
@@ -39,7 +40,7 @@ function isTargetCollectionActive(targetCollection: string): boolean {
   // Method C: Parse sidebar anchors and compare URL collection IDs
   const anchors = Array.from(document.querySelectorAll('a'));
   const targetAnchor = anchors.find(a => {
-    const text = (a.textContent || '').trim().toLowerCase();
+    const text = (a.textContent || '').trim().toLowerCase().replace(/[-_]/g, '');
     const href = a.getAttribute('href') || '';
     return text === normTarget && href.includes('collection=');
   });
@@ -63,13 +64,14 @@ function isTargetCollectionActive(targetCollection: string): boolean {
   }
 
   // Method D: Fallback document title check
-  const title = document.title.toLowerCase();
+  const title = document.title.toLowerCase().replace(/[-_]/g, '');
   if (title.includes(normTarget) && title.includes('pocketbase')) {
     return true;
   }
 
   return false;
 }
+
 
 // 2. Find Action Button Container in Header
 interface TargetContainerInfo {
@@ -123,6 +125,7 @@ function removeButton() {
     injectedContainer.remove();
     injectedContainer = null;
   }
+  currentRenderedCollection = null;
 }
 
 function checkAndInject() {
@@ -133,19 +136,28 @@ function checkAndInject() {
     return;
   }
 
-  const isActive = isTargetCollectionActive(currentTargetCollection);
+  // Determine active collection type
+  const isInventorySalesActive = isCollectionActive('inventory_sales') || isCollectionActive('inventory-sales');
+  const isOrdersActive = isCollectionActive(currentTargetCollection) || isCollectionActive('orders');
 
-  if (isActive) {
+  let activeCollectionToRender: 'inventory_sales' | 'orders' | null = null;
+  if (isInventorySalesActive) {
+    activeCollectionToRender = 'inventory_sales';
+  } else if (isOrdersActive) {
+    activeCollectionToRender = 'orders';
+  }
+
+  if (activeCollectionToRender) {
     const targetInfo = findHeaderActionsContainer();
     if (targetInfo) {
       const { container, sibling } = targetInfo;
 
-      // If button container already exists and remains attached, do nothing
-      if (injectedContainer && document.body.contains(injectedContainer)) {
+      // If button container already exists, is attached, and renders the same collection, keep it
+      if (injectedContainer && document.body.contains(injectedContainer) && currentRenderedCollection === activeCollectionToRender) {
         return;
       }
 
-      // If container became stale or detached, reset it
+      // If container became stale or collection changed, remove old root
       if (injectedContainer) {
         removeButton();
       }
@@ -158,9 +170,15 @@ function checkAndInject() {
       // Insert adjacent to existing buttons
       container.insertBefore(injectedContainer, sibling);
 
-      // Render React component
+      // Render React component according to collection
       reactRoot = createRoot(injectedContainer);
-      reactRoot.render(<TestButton collectionName={currentTargetCollection} />);
+      currentRenderedCollection = activeCollectionToRender;
+
+      if (activeCollectionToRender === 'inventory_sales') {
+        reactRoot.render(<GeneratePdfButton collectionName="inventory_sales" />);
+      } else {
+        reactRoot.render(<GenerateExcelButton collectionName={currentTargetCollection} />);
+      }
     } else {
       removeButton();
     }
