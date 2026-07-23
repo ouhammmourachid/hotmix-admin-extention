@@ -1,22 +1,24 @@
 import { useState, useEffect, useCallback } from 'react';
-import { jsPDF } from 'jspdf';
-import QRCode from 'qrcode';
-import JsBarcode from 'jsbarcode';
+import * as XLSX from 'xlsx';
+import { fetchOrderItems, extractItemIds } from './tooltip';
 
 // ─────────────────────────────────────────────
 //  Types
 // ─────────────────────────────────────────────
-interface GenerateLabelsButtonProps {
+interface GenerateExcelButtonProps {
   collectionName: string;
 }
 
 interface OrderRow {
   id: string;
-  name: string;
+  client: string;
   phone: string;
-  address: string;
   city: string;
-  country: string;
+  address: string;
+  productRaw: string;
+  price: string;
+  comment: string;
+  itemIds: string[];
   rawFields: Record<string, string>;
 }
 
@@ -57,13 +59,17 @@ function getSelectedOrders(): OrderRow[] {
       : [];
 
     const rawFields: Record<string, string> = {};
+    let itemsCellEl: HTMLElement | null = null;
+
     cells.forEach((cell, idx) => {
       const header = headers[idx] || `col_${idx}`;
+      const headerLower = header.toLowerCase();
       rawFields[header] = (cell.textContent || '').trim();
-    });
 
-    // Debug: log all available column names so you can check in DevTools
-    console.log('[HotMix] Order row fields:', Object.keys(rawFields));
+      if (headerLower === 'items' || headerLower === 'item' || headerLower === 'order_items' || headerLower === 'produit') {
+        itemsCellEl = cell as HTMLElement;
+      }
+    });
 
     const id =
       row.getAttribute('data-id') ||
@@ -71,13 +77,19 @@ function getSelectedOrders(): OrderRow[] {
       pickField(rawFields, 'id', 'ID') ||
       `ORD${String(orders.length + 1).padStart(5, '0')}`;
 
+    // Extract item IDs if present in items cell or row
+    const itemIds = itemsCellEl ? extractItemIds(itemsCellEl) : extractItemIds(row as HTMLElement);
+
     orders.push({
       id,
-      name:    pickField(rawFields, 'name', 'customer_name', 'full_name', 'nom', 'client', 'prenom', 'firstname', 'last_name'),
-      phone:   pickField(rawFields, 'phone', 'phone_number', 'telephone', 'tel', 'mobile', 'gsm', 'numero', 'contact', 'cell'),
-      address: pickField(rawFields, 'address', 'adresse', 'shipping_address', 'quartier', 'neighborhood', 'livraison', 'delivery_address'),
-      city:    pickField(rawFields, 'city', 'ville', 'region'),
-      country: pickField(rawFields, 'country', 'pays', 'maroc') || 'Maroc',
+      client:     pickField(rawFields, 'full_name', 'name', 'customer_name', 'nom', 'client', 'prenom', 'firstname', 'last_name'),
+      phone:      pickField(rawFields, 'phone_number', 'phone', 'telephone', 'tel', 'mobile', 'gsm', 'numero', 'contact', 'cell'),
+      city:       pickField(rawFields, 'city', 'ville', 'region'),
+      address:    pickField(rawFields, 'address', 'adresse', 'shipping_address', 'quartier', 'neighborhood', 'livraison', 'delivery_address'),
+      productRaw: pickField(rawFields, 'items', 'item', 'order_items', 'product', 'produit', 'products'),
+      price:      pickField(rawFields, 'total_price', 'price', 'total', 'prix', 'montant', 'amount'),
+      comment:    pickField(rawFields, 'comment', 'commentaire', 'notes', 'note', 'status', 'description', 'remark'),
+      itemIds,
       rawFields,
     });
   }
@@ -92,199 +104,109 @@ function countSelectedOrders(): number {
 }
 
 // ─────────────────────────────────────────────
-//  Barcode generation (JsBarcode → canvas → dataURL)
+//  Excel (.xlsx) Generation & Export
 // ─────────────────────────────────────────────
-function generateBarcodeDataUrl(text: string): string {
-  const canvas = document.createElement('canvas');
-  JsBarcode(canvas, text, {
-    format: 'CODE128',
-    displayValue: false,
-    margin: 0,
-    width: 2,
-    height: 80,
-    background: '#ffffff',
-    lineColor: '#000000',
-  });
-  return canvas.toDataURL('image/png');
-}
+async function generateExcelFile(orders: OrderRow[]) {
+  const formattedRows = [];
 
-// ─────────────────────────────────────────────
-//  QR code generation (async)
-// ─────────────────────────────────────────────
-async function generateQRDataUrl(text: string): Promise<string> {
-  return QRCode.toDataURL(text, {
-    margin: 1,
-    width: 200,
-    color: { dark: '#000000', light: '#ffffff' },
-  });
-}
+  for (const order of orders) {
+    let productDetails = '';
 
-// Fixed QR URL — always points to hotmix.ma
-const HOTMIX_QR_URL = 'https://hotmix.ma';
+    if (order.itemIds && order.itemIds.length > 0) {
+      try {
+        const itemRecords = await fetchOrderItems(order.itemIds);
+        const itemSummaries: string[] = [];
 
-// The barcode value IS the raw PocketBase order ID (e.g. "1necghx4seg8cpx")
+        for (const item of itemRecords) {
+          const productObj = (item.product ?? item['expand_product']) as Record<string, unknown> | undefined;
+          const sizeObj    = (item.size    ?? item['expand_size'])    as Record<string, unknown> | undefined;
+          const colorObj   = (item.color   ?? item['expand_color'])   as Record<string, unknown> | undefined;
 
-// ─────────────────────────────────────────────
-//  PDF generation — one label per page (4×6 inch portrait)
-// ─────────────────────────────────────────────
-async function generateDeliveryLabelsPDF(orders: OrderRow[]) {
-  // 4×6 inches: 101.6 × 152.4 mm  (standard shipping / thermal label)
-  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [101.6, 152.4] });
+          const pName = (productObj && typeof productObj.name === 'string' ? productObj.name : '') ||
+                        (item.product_name ? String(item.product_name) : '') || 'Produit';
+          const sName = (sizeObj && typeof sizeObj.name === 'string' ? sizeObj.name : '') ||
+                        (sizeObj && typeof sizeObj.label === 'string' ? sizeObj.label : '');
+          const cName = (colorObj && typeof colorObj.name === 'string' ? colorObj.name : '') ||
+                        (colorObj && typeof colorObj.label === 'string' ? colorObj.label : '');
 
-  const W = pdf.internal.pageSize.getWidth();   // 101.6
-  const H = pdf.internal.pageSize.getHeight();  // 152.4
+          const qty = item.quantity ?? item.qty ?? 1;
 
-  const margin = 5;          // outer label margin
-  const innerL = margin;     // left edge of content
-  const innerR = W - margin; // right edge of content
-  const contentW = innerR - innerL;
+          const variantParts = [sName, cName].filter(Boolean);
+          const variantStr = variantParts.length > 0 ? ` (${variantParts.join(', ')})` : '';
+          const qtyStr = qty ? ` x${qty}` : '';
 
-  // Generate the QR once — it's always the same URL
-  const qrUrl = await generateQRDataUrl(HOTMIX_QR_URL);
+          itemSummaries.push(`${pName}${variantStr}${qtyStr}`);
+        }
 
-  for (let i = 0; i < orders.length; i++) {
-    if (i > 0) pdf.addPage();
-
-    const order = orders[i];
-
-    // Barcode value = raw order ID
-    const barcodeUrl = generateBarcodeDataUrl(order.id);
-
-    // ─────────────────────────────────────────────────────────
-    //  Outer border
-    // ─────────────────────────────────────────────────────────
-    pdf.setDrawColor(0, 0, 0);
-    pdf.setLineWidth(0.5);
-    pdf.rect(margin, margin, contentW, H - margin * 2);
-
-    // ─────────────────────────────────────────────────────────
-    //  Section 1 — Header (logo + QR)
-    //  y: margin → margin + 35
-    // ─────────────────────────────────────────────────────────
-    const headerH = 35;
-    const headerTop = margin;
-    const headerBottom = headerTop + headerH;
-
-    // QR code — left side, square 28×28, vertically centred
-    const qrSize = 28;
-    const qrX = innerL + 3;
-    const qrY = headerTop + (headerH - qrSize) / 2;
-    pdf.addImage(qrUrl, 'PNG', qrX, qrY, qrSize, qrSize);
-
-    // HOTMIX logo — right of QR, vertically centred
-    const logoX = qrX + qrSize + 6;
-    const logoY = headerTop + 10;
-
-    // "HOT" in black
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(22);
-    pdf.setTextColor(0, 0, 0);
-    pdf.text('HOT', logoX, logoY);
-
-    // "MIX" in red — measure "HOT" width to position it
-    const hotWidth = pdf.getTextWidth('HOT');
-    pdf.setTextColor(220, 20, 20); // red
-    pdf.text('MIX', logoX + hotWidth, logoY);
-
-    // "X" with a slight diagonal strike — draw extra red stroke over it
-    // (jsPDF doesn't support per-char styling; the red color covers it)
-
-    // "hotmix.ma" subtitle
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(9);
-    pdf.setTextColor(80, 80, 80);
-    pdf.text('hotmix.ma', logoX, logoY + 8);
-
-    // Divider after header
-    pdf.setDrawColor(0, 0, 0);
-    pdf.setLineWidth(0.4);
-    pdf.line(innerL, headerBottom, innerR, headerBottom);
-
-    // ─────────────────────────────────────────────────────────
-    //  Section 2 — DESTINATAIRE
-    //  y: headerBottom → barcodeTop
-    // ─────────────────────────────────────────────────────────
-    const barcodeH = 32; // section 3 height
-    const barcodeTop = H - margin - barcodeH;
-    const destTop = headerBottom;
-    // Section 2 spans destTop → barcodeTop
-
-    const textL = innerL + 6;
-    let ty = destTop + 10;
-
-    // "DESTINATAIRE" small bold label
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(8);
-    pdf.setTextColor(0, 0, 0);
-    pdf.text('DESTINATAIRE', textL, ty);
-
-    ty += 10;
-
-    // ── Customer name — large bold ────────────────────────────
-    const displayName = order.name || 'N/A';
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(14);
-    pdf.setTextColor(0, 0, 0);
-    pdf.text(displayName, textL, ty);
-
-    ty += 10;
-
-    // ── Phone ─────────────────────────────────────────────────
-    if (order.phone) {
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(11);
-      pdf.setTextColor(40, 40, 40);
-      pdf.text(order.phone, textL, ty);
-      ty += 9;
+        if (itemSummaries.length > 0) {
+          productDetails = itemSummaries.join(' + ');
+        }
+      } catch (e) {
+        console.warn('[HotMix] Error fetching order items for Excel:', e);
+      }
     }
 
-    // ── Address (single field, may include city/country) ──────
-    if (order.address) {
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(11);
-      pdf.setTextColor(40, 40, 40);
-      // Wrap long addresses across multiple lines (max width ~90mm)
-      const addrLines = pdf.splitTextToSize(order.address, contentW - 12) as string[];
-      pdf.text(addrLines, textL, ty);
+    if (!productDetails) {
+      productDetails = order.productRaw || '';
     }
 
-    // Divider before barcode
-    pdf.setDrawColor(0, 0, 0);
-    pdf.setLineWidth(0.4);
-    pdf.line(innerL, barcodeTop, innerR, barcodeTop);
-
-    // ─────────────────────────────────────────────────────────
-    //  Section 3 — Barcode
-    //  y: barcodeTop → H - margin
-    // ─────────────────────────────────────────────────────────
-    const barcodeImgH = 16;
-    const barcodeImgY = barcodeTop + 3;
-    const barcodeImgW = contentW - 10;
-    const barcodeImgX = innerL + 5;
-
-    pdf.addImage(barcodeUrl, 'PNG', barcodeImgX, barcodeImgY, barcodeImgW, barcodeImgH);
-
-    // Raw order ID below barcode
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(12);
-    pdf.setTextColor(0, 0, 0);
-    pdf.text(order.id, W / 2, barcodeImgY + barcodeImgH + 6, { align: 'center' });
+    formattedRows.push({
+      'Client':      order.client || '',
+      'Téléphone':   order.phone  || '',
+      'Ville':       order.city   || '',
+      'Adresse':     order.address || '',
+      'Produit':     productDetails,
+      'Prix':        order.price ? (isNaN(Number(order.price)) ? order.price : Number(order.price)) : '',
+      'Commentaire': '',
+    });
   }
 
-  pdf.save(`hotmix-labels-${Date.now()}.pdf`);
+  // Create worksheet with explicit header order
+  const worksheet = XLSX.utils.json_to_sheet(formattedRows, {
+    header: ['Client', 'Téléphone', 'Ville', 'Adresse', 'Produit', 'Prix', 'Commentaire']
+  });
+
+  // Define column widths for Excel
+  worksheet['!cols'] = [
+    { wch: 22 }, // Client
+    { wch: 18 }, // Téléphone
+    { wch: 18 }, // Ville
+    { wch: 40 }, // Adresse
+    { wch: 50 }, // Produit
+    { wch: 12 }, // Prix
+    { wch: 20 }, // Commentaire
+  ];
+
+  // Set Téléphone cells as explicit string type ('s') to preserve leading zero
+  const ref = worksheet['!ref'];
+  if (ref) {
+    const range = XLSX.utils.decode_range(ref);
+    for (let R = range.s.r + 1; R <= range.e.r; ++R) {
+      const phoneCellRef = XLSX.utils.encode_cell({ r: R, c: 1 }); // Column B (index 1)
+      if (worksheet[phoneCellRef]) {
+        worksheet[phoneCellRef].t = 's'; // Force string type
+        worksheet[phoneCellRef].z = '@'; // Force text format
+      }
+    }
+  }
+
+  // Create workbook and write .xlsx file
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, 'Orders');
+
+  XLSX.writeFile(workbook, `orders-${Date.now()}.xlsx`);
 }
 
 // ─────────────────────────────────────────────
-//  React button component
+//  React Button Component
 // ─────────────────────────────────────────────
-export const GenerateLabelsButton = ({ collectionName: _collectionName }: GenerateLabelsButtonProps) => {
-  const [selectedCount, setSelectedCount]   = useState(0);
-  const [isGenerating, setIsGenerating]     = useState(false);
-  const [showToast, setShowToast]           = useState(false);
-  const [toastMessage, setToastMessage]     = useState('');
-  const [toastType, setToastType]           = useState<'success' | 'error'>('success');
+export const GenerateExcelButton = ({ collectionName: _collectionName }: GenerateExcelButtonProps) => {
+  const [selectedCount, setSelectedCount] = useState(0);
+  const [isGenerating, setIsGenerating]   = useState(false);
+  const [showToast, setShowToast]         = useState(false);
+  const [toastMessage, setToastMessage]   = useState('');
+  const [toastType, setToastType]         = useState<'success' | 'error'>('success');
 
-  // Poll DOM for checkbox changes every 300ms
   const refreshCount = useCallback(() => {
     setSelectedCount(countSelectedOrders());
   }, []);
@@ -311,14 +233,14 @@ export const GenerateLabelsButton = ({ collectionName: _collectionName }: Genera
 
     setIsGenerating(true);
     try {
-      await generateDeliveryLabelsPDF(orders);
+      await generateExcelFile(orders);
       setToastMessage(
-        `✓ ${orders.length} delivery label${orders.length > 1 ? 's' : ''} generated!`
+        `✓ ${orders.length} order${orders.length > 1 ? 's' : ''} exported to Excel (.xlsx)!`
       );
       setToastType('success');
     } catch (err) {
-      console.error('[HotMix] PDF generation error:', err);
-      setToastMessage('Failed to generate PDF. See console for details.');
+      console.error('[HotMix] Excel generation error:', err);
+      setToastMessage('Failed to generate Excel file. See console for details.');
       setToastType('error');
     } finally {
       setIsGenerating(false);
@@ -327,9 +249,8 @@ export const GenerateLabelsButton = ({ collectionName: _collectionName }: Genera
     }
   };
 
-  // Styles
-  const bgColor     = isDisabled ? '#94a3b8' : '#4f46e5';
-  const borderColor = isDisabled ? '#7f94b0' : '#4338ca';
+  const bgColor     = isDisabled ? '#94a3b8' : '#107c41'; // Excel Green
+  const borderColor = isDisabled ? '#7f94b0' : '#0b5a2f';
 
   return (
     <>
@@ -338,8 +259,8 @@ export const GenerateLabelsButton = ({ collectionName: _collectionName }: Genera
         disabled={isDisabled}
         title={
           selectedCount === 0
-            ? 'Select at least one order to generate labels'
-            : `Generate delivery labels for ${selectedCount} order${selectedCount > 1 ? 's' : ''}`
+            ? 'Select at least one order to generate Excel'
+            : `Generate Excel file (.xlsx) for ${selectedCount} order${selectedCount > 1 ? 's' : ''}`
         }
         style={{
           display: 'inline-flex',
@@ -362,7 +283,7 @@ export const GenerateLabelsButton = ({ collectionName: _collectionName }: Genera
         }}
         onMouseEnter={(e) => {
           if (!isDisabled) {
-            e.currentTarget.style.backgroundColor = '#4338ca';
+            e.currentTarget.style.backgroundColor = '#0e6c38';
             e.currentTarget.style.transform = 'translateY(-1px)';
             e.currentTarget.style.boxShadow = '0 4px 6px -1px rgba(0,0,0,0.1)';
           }
@@ -391,16 +312,16 @@ export const GenerateLabelsButton = ({ collectionName: _collectionName }: Genera
             style={{ marginRight: '6px', width: '16px', height: '16px' }}
             fill="none" stroke="currentColor" viewBox="0 0 24 24"
           >
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5"
-              d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2"
+              d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
           </svg>
         )}
 
         {isGenerating
-          ? 'Generating…'
+          ? 'Generating Excel…'
           : selectedCount > 0
-          ? `Generate Labels (${selectedCount})`
-          : 'Generate Labels'}
+          ? `Generate Excel (${selectedCount})`
+          : 'Generate Excel'}
       </button>
 
       {/* Toast */}
@@ -448,5 +369,6 @@ export const GenerateLabelsButton = ({ collectionName: _collectionName }: Genera
   );
 };
 
-// Backward-compat alias used by index.tsx
-export const TestButton = GenerateLabelsButton;
+// Aliases for compatibility
+export const GenerateLabelsButton = GenerateExcelButton;
+export const TestButton = GenerateExcelButton;

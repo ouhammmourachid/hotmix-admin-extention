@@ -92,7 +92,7 @@ async function fetchOrderItemRaw(id: string): Promise<FetchResult> {
   }
 }
 
-async function fetchOrderItems(itemIds: string[]): Promise<OrderItemRecord[]> {
+export async function fetchOrderItems(itemIds: string[]): Promise<OrderItemRecord[]> {
   const items: OrderItemRecord[] = [];
   for (const id of itemIds) {
     if (itemCache.has(id)) { items.push(itemCache.get(id)!); continue; }
@@ -294,7 +294,7 @@ function hideTooltip(tooltip: HTMLElement) {
 
 // ── ID extraction ─────────────────────────────────────────────────────────────
 
-function extractItemIds(container: HTMLElement): string[] {
+export function extractItemIds(container: HTMLElement): string[] {
   const ids: string[] = [];
   const seen = new Set<string>();
 
