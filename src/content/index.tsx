@@ -1,5 +1,5 @@
 import { createRoot, Root } from 'react-dom/client';
-import { GenerateExcelButton, GeneratePdfButton } from './button';
+import { OrdersActions, GeneratePdfButton } from './button';
 import { scanAndAttachTooltips } from './tooltip';
 import { enhanceColors } from './colors';
 
@@ -177,7 +177,7 @@ function checkAndInject() {
       if (activeCollectionToRender === 'inventory_sales') {
         reactRoot.render(<GeneratePdfButton collectionName="inventory_sales" />);
       } else {
-        reactRoot.render(<GenerateExcelButton collectionName={currentTargetCollection} />);
+        reactRoot.render(<OrdersActions collectionName={currentTargetCollection} />);
       }
     } else {
       removeButton();
