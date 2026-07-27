@@ -372,3 +372,5 @@ export const GenerateExcelButton = ({ collectionName: _collectionName }: Generat
 // Aliases for compatibility
 export const GenerateLabelsButton = GenerateExcelButton;
 export const TestButton = GenerateExcelButton;
+export { GeneratePdfButton } from './pdfButton';
+
